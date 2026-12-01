@@ -246,6 +246,24 @@ Scope is purely driven by `base_jql`, so the same config serves any project, tea
 
 By default it returns one row per range, in request order: `{"range", "resolved_range", "value" (top-left cell), "cells" (list of rows)}`, so a template can use `{{ pass_rate[0].value }}` or `{{ pass_rate[0].cells[0][2] }}`. With `header: true`, the first non-blank row of each range gives the column names (empty header cells become `colN`), blank rows are skipped, and each other row becomes a dict keyed by the header cells, plus `_range`. Unformatted values keep numeric cells as numbers (a number formatted as `74.6%` returns `0.746`; a cell holding the text `74.6%` stays a string). HTTP errors (403 sheet not shared, 404 wrong ID, 400 bad range) and empty ranges fail the report with an explicit message instead of rendering blank values.
 
+**Optional sources** — by default, a source that fails (API error, auth failure, timeout…) aborts the whole report. Add `optional: true` to a source that only enriches the report, so a failure degrades gracefully instead:
+
+```yaml
+data:
+  ticket_status:
+    type: jira
+    jql: "key in ({{keys:tickets}})"
+    optional: true   # Jira down or bad credentials -> report still rendered
+```
+
+A failed optional source logs a warning and yields no rows. Its error message is exposed in the `source_errors` template variable (a dict keyed by source name), so the template can tell "no data" from "fetch failed":
+
+```jinja
+{% if source_errors.ticket_status %}_Jira status unavailable._{% endif %}
+```
+
+Config errors (e.g. an unknown source `type`) still fail the report. Note that some APIs report bad credentials as an empty result rather than an error (Jira `/search/jql` returns `200` with no issues): this is not detected as a failure.
+
 ### Variables
 
 The `vars` block defines variables substituted into data source queries using `{{var_name}}` syntax. Variables can be overridden from the CLI with `--var KEY=VALUE`.

@@ -80,6 +80,23 @@ class ReportEngine:
                 raise ValueError(f"Unknown source type: {source_type}")
         return self._fetchers[source_type]
 
+    def _fetch(self, source) -> tuple[list, str | None]:
+        """Fetch a source. Returns (rows, error).
+
+        A failing source aborts the report, unless it is marked `optional: true`:
+        then the error is logged, the source yields no rows, and the message is
+        returned so the template can tell "no data" from "fetch failed".
+        """
+        fetcher = self._get_fetcher(source.type)  # unknown type = config error, always fatal
+        try:
+            return fetcher.fetch(source), None
+        except Exception as exc:
+            if not source.optional:
+                raise
+            error = f"{type(exc).__name__}: {exc}"
+            print(f"  WARNING: optional source failed, using no rows ({error})", file=sys.stderr)
+            return [], error
+
     def generate(self, config: ReportConfig, output_path: str, config_path: str | None = None) -> None:
         if config.layout and not config.data:
             raise ValueError("Config has 'layout' but no 'data' block; Jinja2 mode requires both.")
@@ -92,6 +109,7 @@ class ReportEngine:
         from dci_report_gen.renderers.jinja import render_markdown, markdown_to_pdf
 
         fetched = {}
+        source_errors: dict[str, str] = {}
         project = config.vars.get("project", "")
         for name, source in config.data.items():
             empty_dep = False
@@ -111,8 +129,10 @@ class ReportEngine:
                 source.params = dict(source.params or {})
                 source.params.setdefault("base_dir", str(Path(config_path).parent))
             print(f"  Fetching: {name}...", file=sys.stderr)
-            fetcher = self._get_fetcher(source.type)
-            fetched[name] = fetcher.fetch(source)
+            rows, error = self._fetch(source)
+            if error is not None:
+                source_errors[name] = error
+            fetched[name] = rows
             print(f"  Got {len(fetched[name])} rows.", file=sys.stderr)
 
         search_paths = [TEMPLATES_DIR]
@@ -126,6 +146,7 @@ class ReportEngine:
             **config.vars,
             **config.context,
             **fetched,
+            "source_errors": source_errors,
         }
 
         md_text = render_markdown(config.layout, search_paths, context)
@@ -144,8 +165,7 @@ class ReportEngine:
 
         for section in config.sections:
             print(f"  Fetching: {section.name}...", file=sys.stderr)
-            fetcher = self._get_fetcher(section.source.type)
-            data = fetcher.fetch(section.source)
+            data, _ = self._fetch(section.source)
             print(f"  Got {len(data)} rows.", file=sys.stderr)
             renderer.add_section(section.name, data, section.render)
 
