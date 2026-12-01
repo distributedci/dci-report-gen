@@ -36,6 +36,7 @@ class SourceConfig:
     include_files: bool = False
     file_patterns: list[str] | None = None
     params: dict | None = None
+    optional: bool = False
 
 
 @dataclass
@@ -238,6 +239,7 @@ def _parse_source(raw: dict) -> SourceConfig:
         include_files=bool(raw.get("include_files", False)),
         file_patterns=raw.get("file_patterns"),
         params=raw.get("params"),
+        optional=bool(raw.get("optional", False)),
     )
 
 
