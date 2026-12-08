@@ -1,5 +1,8 @@
+from urllib.parse import unquote_plus
+
 from dci_report_gen.renderers.jinja import (
     _filter_dci_link,
+    _filter_dci_testcase_link,
     _filter_find_file,
     _filter_find_testcase,
     _filter_github_run_link,
@@ -28,6 +31,23 @@ def test_status_emoji_running():
 
 def test_status_emoji_unknown():
     assert _filter_status_emoji("unknown") == "unknown"
+
+
+def test_dci_testcase_link():
+    url = _filter_dci_testcase_link(
+        "test_foo[1]", "Ericsson - OCP", "2026-12-01", "2026-12-08"
+    )
+    assert url.startswith("https://www.distributed-ci.io/analytics/job_stats?query=")
+    assert "&range=custom&after=2026-12-01&before=2026-12-08" in url
+    assert "&limit=200&offset=0&groupByKey=name&sliceByKey=topic" in url
+    query = unquote_plus(url.split("query=")[1].split("&")[0])
+    assert "tests.testsuites.testcases.name = 'test_foo[1]'" in query
+    assert "team.name = 'Ericsson - OCP'" in query
+
+
+def test_dci_testcase_link_empty():
+    assert _filter_dci_testcase_link("", "team", "2026-12-01", "2026-12-08") == ""
+    assert _filter_dci_testcase_link(None, "team", "2026-12-01", "2026-12-08") == ""
 
 
 def test_dci_link():
@@ -103,7 +123,7 @@ def test_find_testcase_empty():
 
 def test_github_run_link():
     tags = ["daily", "github-29286800312"]
-    result = _filter_github_run_link(tags, "rh-telco-labs/blue-slcm-ran-tests")
+    result = _filter_github_run_link(tags, "owner/repo")
     assert "29286800312" in result
     assert "actions/runs/29286800312" in result
     assert "[github-29286800312]" in result

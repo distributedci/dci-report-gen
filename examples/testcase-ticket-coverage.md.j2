@@ -1,0 +1,79 @@
+{%- macro pct(n, d) -%}{% if d %}{{ "%.1f%%" | format(100.0 * n / d) }}{% else %}—{% endif %}{%- endmacro -%}
+{%- macro site(s) -%}{{ s | replace(site_prefix, "") }}{%- endmacro -%}
+{%- macro bucket_list(buckets) -%}{% for b in buckets %}{{ site(b.key) }}{% if b.doc_count > 1 %} ×{{ b.doc_count }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{%- endmacro -%}
+{%- macro test_link(name, width=70) -%}[{{ name | md_cell | truncate(width) }}]({{ name | dci_testcase_link(team, start_date, date) }}){%- endmacro -%}
+
+{%- set s = summary[0] -%}
+{%- set tc = s.t.ts.tc -%}
+{%- set actions = {} -%}
+{%- for b in tc.by_action.buckets %}{% set _ = actions.update({b.key: b.doc_count}) %}{% endfor -%}
+{%- set total = tc.doc_count -%}
+{%- set skipped = actions.get("skipped", 0) -%}
+{%- set passed = actions.get("success", 0) -%}
+{%- set failed = tc.failed.doc_count -%}
+{%- set ticketed = tc.failed.with_ticket.doc_count -%}
+# {{ title }}
+
+{% if not team %}> ⚠️ **`team` is not set** — pass `--var team=<DCI team name>`. The report below is empty.
+
+{% endif %}**Date:** {{ date }} &nbsp;|&nbsp; **Team:** {{ team }} &nbsp;|&nbsp; **Window:** {{ start_date }} → {{ date }} ({{ lookback_days }} days)
+
+> A failed testcase is **under control** when it carries a `ticket` property, added to the JUnit
+> results by the CI pipeline's post-processing step. "Failed" means testcase action `failure` or `error`.
+> Only `failure`/`error` jobs are counted: failed testcases in `success` jobs are non-blocking and
+> intentionally ignored.
+
+## Summary
+
+| Metric | Value |
+| ------ | ----- |
+| Failure/error jobs | {{ s.jobs.value }} |
+| Testcase runs | {{ total }} (success {{ passed }}, failure {{ actions.get("failure", 0) }}, error {{ actions.get("error", 0) }}, skipped {{ skipped }}) |
+| Failed testcase runs | {{ failed }} |
+| Failed testcase runs **with a ticket** | {{ ticketed }} |
+| Distinct failing testcases with a ticket | {{ tc.failed.with_ticket.distinct_tc.value }} / {{ tc.failed.distinct_tc.value }} |
+
+## Ratios
+
+| Ratio | Definition | Value |
+| ----- | ---------- | ----- |
+| **B** (headline) | Failed with ticket ÷ failed | **{{ pct(ticketed, failed) }}** ({{ ticketed }}/{{ failed }}) |
+| A | Failed with ticket ÷ all testcase runs | {{ pct(ticketed, total) }} ({{ ticketed }}/{{ total }}) |
+| C | (Passed + failed with ticket) ÷ (all − skipped) | {{ pct(passed + ticketed, total - skipped) }} ({{ passed + ticketed }}/{{ total - skipped }}) |
+
+> A and C are dominated by passing tests; **B** is the one that shows progress as rules are added.
+
+## Weekly trend (ratio B)
+
+| Week of | Jobs | Testcase runs | Failed | With ticket | B |
+| ------- | ---- | ------------- | ------ | ----------- | - |
+{% for w in weekly[0].weekly.buckets %}
+{%- set wtc = w.t.ts.tc %}
+| {{ w.key_as_string[:10] }} | {{ w.doc_count }} | {{ wtc.doc_count }} | {{ wtc.failed.doc_count }} | {{ wtc.failed.with_ticket.doc_count }} | {{ pct(wtc.failed.with_ticket.doc_count, wtc.failed.doc_count) }} |
+{% endfor %}
+
+> The first and last weeks are partial.
+
+## 🎫 Failed testcases with a ticket
+
+{% set by_ticket = tickets[0].t.ts.tc.with_ticket.props.ticket.by_ticket.buckets %}
+{% if by_ticket %}
+| Ticket | Failed runs | Jobs | Testcases | Sites |
+| ------ | ----------- | ---- | --------- | ----- |
+{% for b in by_ticket %}
+| {{ b.key | jira_link }} | {{ b.doc_count }} | {{ b.job.jobs.value }} | {% for n in b.tc.names.buckets %}{{ test_link(n.key, 60) }} ({{ n.doc_count }}){% if not loop.last %}<br>{% endif %}{% endfor %} | {{ bucket_list(b.job.sites.buckets) }} |
+{% endfor %}
+{% else %}
+No failed testcase carries a ticket in the window.
+{% endif %}
+
+## 📋 Most frequent failed testcases without a ticket
+
+{% set nt = no_ticket[0].t.ts.tc.no_ticket %}
+**{{ nt.doc_count }}** failed testcase runs have no ticket. Top {{ nt.top_tc.buckets | length }} testcases below ({{ nt.top_tc.sum_other_doc_count }} runs in other testcases).
+
+| # | Testcase | Failed runs | Jobs | Job names | Sites | Job status |
+| - | -------- | ----------- | ---- | --------- | ----- | ---------- |
+{% for b in nt.top_tc.buckets %}
+| {{ loop.index }} | {{ test_link(b.key) }} | {{ b.doc_count }} | {{ b.job.jobs.value }} | {{ bucket_list(b.job.job_names.buckets) }} | {{ bucket_list(b.job.sites.buckets) }} | {{ bucket_list(b.job.status.buckets) }} |
+{% endfor %}
