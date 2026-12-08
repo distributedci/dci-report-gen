@@ -36,6 +36,7 @@ def _build_env(search_paths: list[str | Path]) -> Environment:
     env.filters["regex_extract"] = _filter_regex_extract
     env.filters["md_cell"] = _filter_md_cell
     env.filters["dci_job_stats_link"] = _filter_dci_job_stats_link
+    env.filters["dci_testcase_link"] = _filter_dci_testcase_link
     env.filters["yaml_path"] = _filter_yaml_path
     env.filters["line_chart_svg"] = _filter_line_chart_svg
     env.filters["trend_chart_svg"] = _filter_trend_chart_svg
@@ -178,6 +179,24 @@ def _filter_dci_job_stats_link(
         f"{base_url}/analytics/job_stats?query={query}"
         f"&range=custom&after={after}&before={before}&limit=200&offset=0"
         f"&groupByKey=topic&sliceByKey=name"
+    )
+
+
+def _filter_dci_testcase_link(
+    name, team, after, before, base_url="https://www.distributed-ci.io"
+):
+    """Build a DCI analytics job_stats URL for one exact testcase of a team."""
+    if not name:
+        return ""
+    escaped = str(name).replace("\\", "\\\\").replace("'", "\\'")
+    query = (
+        f"(tests.testsuites.testcases.name = '{escaped}')"
+        f" and (team.name = '{team}')"
+    )
+    return (
+        f"{base_url}/analytics/job_stats?query={quote_plus(query)}"
+        f"&range=custom&after={after}&before={before}&limit=200&offset=0"
+        f"&groupByKey=name&sliceByKey=topic"
     )
 
 

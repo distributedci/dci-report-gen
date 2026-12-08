@@ -12,9 +12,9 @@ vars:
   # Bug-only scope: override base_jql and scope:
   #   --var 'base_jql=project = CILAB AND issuetype = Bug' --var scope=Bugs
   #
-  # Team-filtered (e.g. E/// SLCM bugs):
-  #   --var 'base_jql=project = CNF AND issuetype = Bug AND labels = Ericsson-Cloud-RAN-SLCM' \
-  #   --var scope=Bugs --var title="E/// SLCM Bug Backlog & Flow"
+  # Team-filtered (narrow the scope with a label):
+  #   --var 'base_jql=project = ABC AND issuetype = Bug AND labels = team-triage' \
+  #   --var scope=Bugs --var title="Team Bug Backlog & Flow"
   project: "CILAB"
   base_jql: "project = {{project}}"
   scope: "All issue types"

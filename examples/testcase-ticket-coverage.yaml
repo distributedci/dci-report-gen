@@ -1,0 +1,207 @@
+description: "Failed testcase ticket coverage ('tests under control') for a DCI team"
+
+# A failed testcase is "under control" when it carries a `ticket` testcase
+# property, added to the JUnit results by the CI pipeline's post-processing
+# step. This report is only meaningful for a team whose JUnit files go through
+# such a step.
+# "Failed" = testcase action `failure` + `error`.
+#
+# Only jobs with status failure/error are counted. Failed testcases inside a
+# `success` job are non-blocking (intentionally ignored), so they are out of
+# scope.
+#
+# Everything is computed with ElasticSearch aggregations over ALL jobs of the
+# team in the window (no 200-job page limit). Each aggregation is a separate
+# data source because the DCI API passes `json-aggs` in the URL and one big
+# aggregation gets rejected.
+#
+# Usage:
+#   dci-report-gen examples/testcase-ticket-coverage.yaml -o ticket-coverage.md \
+#     --var 'team=<DCI team name>'
+#   dci-report-gen examples/testcase-ticket-coverage.yaml -o ticket-coverage.md \
+#     --var 'team=<DCI team name>' --var lookback_days=7
+#
+# Variables:
+#   team           DCI team name (required — no default)
+#   lookback_days  look-back window in days (default 30)
+#   start_date     lower bound on job creation, defaults to today - lookback_days
+#   site_prefix    text stripped from `configuration` values for display
+#                  (default empty, i.e. show site names as-is)
+#   tags_filter    tag clause appended to each DCI query (default: daily jobs)
+#                  --var tags_filter=" and (tags in ['nightly'])"
+#                  --var tags_filter=""   (no tag filter)
+#
+# Note: `aggs` blocks are not variable-substituted; scoping (team, window) is
+# done in each `query`.
+
+vars:
+  # DCI team whose jobs are inspected.
+  team: ""
+  # Look-back window in days.
+  lookback_days: "30"
+  start_date: "{today-{{lookback_days}}d}"
+  # Prefix stripped from `configuration` values for display (site names).
+  site_prefix: ""
+  # Tag filter clause appended to each DCI query. Defaults to daily jobs.
+  tags_filter: " and (tags in ['daily'])"
+
+report:
+  title: "{{team}} — Failed Testcase Ticket Coverage"
+  date: auto
+  layout: testcase-ticket-coverage.md.j2
+
+data:
+  # Global counters: jobs, testcase runs per action, failed / failed with ticket,
+  # distinct failing testcases.
+  summary:
+    type: dci
+    query: "((team.name = '{{team}}') and (status in ['failure', 'error']){{tags_filter}} and (created_at >= '{{start_date}}'))"
+    limit: 1
+    fields: [id]
+    aggs_raw: true
+    aggs:
+      jobs:
+        cardinality: {field: id}
+      t:
+        nested: {path: tests}
+        aggs:
+          ts:
+            nested: {path: tests.testsuites}
+            aggs:
+              tc:
+                nested: {path: tests.testsuites.testcases}
+                aggs:
+                  by_action:
+                    terms: {field: tests.testsuites.testcases.action}
+                  failed:
+                    filter: {terms: {tests.testsuites.testcases.action: [failure, error]}}
+                    aggs:
+                      distinct_tc:
+                        cardinality: {field: tests.testsuites.testcases.name}
+                      with_ticket:
+                        filter:
+                          nested:
+                            path: tests.testsuites.testcases.properties
+                            query: {term: {tests.testsuites.testcases.properties.name: ticket}}
+                        aggs:
+                          distinct_tc:
+                            cardinality: {field: tests.testsuites.testcases.name}
+
+  # Failed testcases with a ticket, grouped by ticket -> testcase names + sites.
+  tickets:
+    type: dci
+    query: "((team.name = '{{team}}') and (status in ['failure', 'error']){{tags_filter}} and (created_at >= '{{start_date}}'))"
+    limit: 1
+    fields: [id]
+    aggs_raw: true
+    aggs:
+      t:
+        nested: {path: tests}
+        aggs:
+          ts:
+            nested: {path: tests.testsuites}
+            aggs:
+              tc:
+                nested: {path: tests.testsuites.testcases}
+                aggs:
+                  with_ticket:
+                    filter:
+                      bool:
+                        filter:
+                          - terms: {tests.testsuites.testcases.action: [failure, error]}
+                          - nested:
+                              path: tests.testsuites.testcases.properties
+                              query: {term: {tests.testsuites.testcases.properties.name: ticket}}
+                    aggs:
+                      props:
+                        nested: {path: tests.testsuites.testcases.properties}
+                        aggs:
+                          ticket:
+                            filter: {term: {tests.testsuites.testcases.properties.name: ticket}}
+                            aggs:
+                              by_ticket:
+                                terms: {field: tests.testsuites.testcases.properties.value, size: 50}
+                                aggs:
+                                  tc:
+                                    reverse_nested: {path: tests.testsuites.testcases}
+                                    aggs:
+                                      names:
+                                        terms: {field: tests.testsuites.testcases.name, size: 10}
+                                  job:
+                                    reverse_nested: {}
+                                    aggs:
+                                      jobs:
+                                        cardinality: {field: id}
+                                      sites:
+                                        terms: {field: configuration, size: 10}
+
+  # Most frequent failed testcases WITHOUT a ticket (candidates for new rules).
+  no_ticket:
+    type: dci
+    query: "((team.name = '{{team}}') and (status in ['failure', 'error']){{tags_filter}} and (created_at >= '{{start_date}}'))"
+    limit: 1
+    fields: [id]
+    aggs_raw: true
+    aggs:
+      t:
+        nested: {path: tests}
+        aggs:
+          ts:
+            nested: {path: tests.testsuites}
+            aggs:
+              tc:
+                nested: {path: tests.testsuites.testcases}
+                aggs:
+                  no_ticket:
+                    filter:
+                      bool:
+                        filter:
+                          - terms: {tests.testsuites.testcases.action: [failure, error]}
+                        must_not:
+                          - nested:
+                              path: tests.testsuites.testcases.properties
+                              query: {term: {tests.testsuites.testcases.properties.name: ticket}}
+                    aggs:
+                      top_tc:
+                        terms: {field: tests.testsuites.testcases.name, size: 30}
+                        aggs:
+                          job:
+                            reverse_nested: {}
+                            aggs:
+                              jobs:
+                                cardinality: {field: id}
+                              job_names:
+                                terms: {field: name, size: 4}
+                              sites:
+                                terms: {field: configuration, size: 5}
+                              status:
+                                terms: {field: status, size: 5}
+
+  # Weekly trend of ratio B (failed with ticket / failed).
+  weekly:
+    type: dci
+    query: "((team.name = '{{team}}') and (status in ['failure', 'error']){{tags_filter}} and (created_at >= '{{start_date}}'))"
+    limit: 1
+    fields: [id]
+    aggs_raw: true
+    aggs:
+      weekly:
+        date_histogram: {field: created_at, calendar_interval: week}
+        aggs:
+          t:
+            nested: {path: tests}
+            aggs:
+              ts:
+                nested: {path: tests.testsuites}
+                aggs:
+                  tc:
+                    nested: {path: tests.testsuites.testcases}
+                    aggs:
+                      failed:
+                        filter: {terms: {tests.testsuites.testcases.action: [failure, error]}}
+                        aggs:
+                          with_ticket:
+                            filter:
+                              nested:
+                                path: tests.testsuites.testcases.properties
+                                query: {term: {tests.testsuites.testcases.properties.name: ticket}}
