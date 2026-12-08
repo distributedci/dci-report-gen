@@ -13,6 +13,7 @@ _REQUEST_TIMEOUT = 60
 _RETRY_TOTAL = 5
 _RETRY_BACKOFF = 1
 _RETRY_STATUS = frozenset({429, 503})
+_CLOUD_PAGE_SIZE = 100
 
 _FIELD_MAP = {
     "key": lambda issue: issue.key,
@@ -53,6 +54,30 @@ def _extract_field(issue, field_name: str) -> str:
     return ""
 
 
+def _search_cloud(client, jql: str, limit: int) -> list:
+    """Fetch up to `limit` issues from Jira Cloud's /search/jql endpoint.
+
+    python-jira fetches a single page when maxResults is non-zero, and Jira
+    Cloud caps a page at 100 issues, so `max_results: 500` silently returned
+    100 rows. Follow `nextPageToken` until `limit` is reached or no page is left.
+    POST keeps long `key in (...)` JQL clear of URL length limits.
+    """
+    issues: list = []
+    token = None
+    while len(issues) < limit:
+        page = client.enhanced_search_issues(
+            jql,
+            nextPageToken=token,
+            maxResults=min(_CLOUD_PAGE_SIZE, limit - len(issues)),
+            use_post=True,
+        )
+        issues.extend(page)
+        token = getattr(page, "nextPageToken", None)
+        if not page or not token:
+            break
+    return issues[:limit]
+
+
 class JiraFetcher:
     def __init__(self):
         self._client = None
@@ -90,10 +115,13 @@ class JiraFetcher:
 
         client = self._get_client()
         try:
-            issues = client.search_issues(
-                source.jql,
-                maxResults=source.max_results,
-            )
+            if getattr(client, "_is_cloud", False) is True:
+                issues = _search_cloud(client, source.jql, source.max_results)
+            else:
+                issues = client.search_issues(
+                    source.jql,
+                    maxResults=source.max_results,
+                )
         except requests.exceptions.RetryError as exc:
             raise RuntimeError(f"Jira request failed after retries: {exc}") from exc
         except requests.exceptions.Timeout as exc:

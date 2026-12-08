@@ -68,6 +68,55 @@ def test_fetch_returns_rows():
     assert rows[0]["summary"] == "Test issue"
 
 
+class _Page(list):
+    """Stand-in for python-jira's ResultList: a list with a nextPageToken."""
+
+    def __init__(self, items, token=None):
+        super().__init__(items)
+        self.nextPageToken = token
+
+
+def _cloud_fetch(source, pages):
+    fetcher = JiraFetcher()
+    with patch("dci_report_gen.fetchers.jira.JIRA") as MockJIRA:
+        mock_client = MagicMock()
+        MockJIRA.return_value = mock_client
+        mock_client._session = MagicMock()
+        mock_client._is_cloud = True
+        mock_client.enhanced_search_issues.side_effect = pages
+        with patch.dict(os.environ, {"JIRA_TOKEN": "tok", "JIRA_EMAIL": "user@example.com"}):
+            rows = fetcher.fetch(source)
+    return rows, mock_client
+
+
+def test_cloud_fetch_follows_next_page_token():
+    """On Jira Cloud, pages are followed until max_results (page size is capped at 100)."""
+    page1 = _Page([_make_mock_issue(key=f"TEST-{i}") for i in range(100)], token="t1")
+    page2 = _Page([_make_mock_issue(key=f"TEST-{i}") for i in range(100, 150)], token=None)
+    rows, client = _cloud_fetch(_make_source(max_results=500), [page1, page2])
+
+    assert len(rows) == 150
+    assert rows[-1]["key"] == "TEST-149"
+    calls = client.enhanced_search_issues.call_args_list
+    assert len(calls) == 2
+    assert calls[0].kwargs["nextPageToken"] is None
+    assert calls[0].kwargs["maxResults"] == 100
+    assert calls[1].kwargs["nextPageToken"] == "t1"
+    client.search_issues.assert_not_called()
+
+
+def test_cloud_fetch_stops_at_max_results():
+    """The last page request is shrunk so no more than max_results rows are returned."""
+    page1 = _Page([_make_mock_issue(key=f"TEST-{i}") for i in range(100)], token="t1")
+    page2 = _Page([_make_mock_issue(key=f"TEST-{i}") for i in range(100, 120)], token="t2")
+    rows, client = _cloud_fetch(_make_source(max_results=120), [page1, page2])
+
+    assert len(rows) == 120
+    calls = client.enhanced_search_issues.call_args_list
+    assert len(calls) == 2
+    assert calls[1].kwargs["maxResults"] == 20
+
+
 # ---------------------------------------------------------------------------
 # Test 2: empty JQL returns empty list without touching JIRA
 # ---------------------------------------------------------------------------
