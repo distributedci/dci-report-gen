@@ -101,8 +101,8 @@ def test_header_mode_builds_dicts():
                         "range": "Data!A1:C3",
                         "values": [
                             ["Partner", "Jobs", "Pass"],
-                            ["Nokia", 12, 0.9],
-                            ["F5"],
+                            ["Partner A", 12, 0.9],
+                            ["Partner B"],
                         ],
                     },
                 ]
@@ -111,8 +111,8 @@ def test_header_mode_builds_dicts():
     )
     rows = GoogleSheetFetcher(session).fetch(source(ranges=["Data!A1:C3"], header=True))
     assert rows == [
-        {"Partner": "Nokia", "Jobs": 12, "Pass": 0.9, "_range": "Data!A1:C3"},
-        {"Partner": "F5", "Jobs": None, "Pass": None, "_range": "Data!A1:C3"},
+        {"Partner": "Partner A", "Jobs": 12, "Pass": 0.9, "_range": "Data!A1:C3"},
+        {"Partner": "Partner B", "Jobs": None, "Pass": None, "_range": "Data!A1:C3"},
     ]
 
 

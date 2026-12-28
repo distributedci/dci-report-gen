@@ -349,10 +349,10 @@ dci-report-gen examples/jira-backlog-trend.yaml -o cilab-bugs.pdf \
   --var 'base_jql=project = CILAB AND issuetype = Bug' \
   --var scope=Bugs --var 'title=CILAB Bug Backlog & Flow Trend'
 
-# Team-filtered bugs (e.g. E/// SLCM):
-dci-report-gen examples/jira-backlog-trend.yaml -o erc-bugs.pdf \
-  --var 'base_jql=project = CNF AND issuetype = Bug AND labels = Ericsson-Cloud-RAN-SLCM' \
-  --var scope=Bugs --var 'title=E/// SLCM Bug Backlog & Flow Trend'
+# Team-filtered bugs (narrow the scope with a label):
+dci-report-gen examples/jira-backlog-trend.yaml -o team-bugs.pdf \
+  --var 'base_jql=project = ABC AND issuetype = Bug AND labels = team-triage' \
+  --var scope=Bugs --var 'title=Team Bug Backlog & Flow Trend'
 ```
 
 ### Ticket priority (failing daily jobs)
@@ -373,15 +373,15 @@ One-page weekly summary of a DCI partner team for management: weather status (�
 
 ```bash
 dci-report-gen examples/partner-snapshot.yaml -o snapshot.pdf \
-  --var team=SamsungRAN --var "partner=Samsung RAN" \
+  --var team=demo-team --var "partner=Demo Team" \
   --var journal_url=https://docs.google.com/document/d/...
 
 # Another week:
-dci-report-gen examples/partner-snapshot.yaml -o snapshot.pdf --var team=SamsungRAN \
+dci-report-gen examples/partner-snapshot.yaml -o snapshot.pdf --var team=demo-team \
   --var date_end=2026-11-16 --var week_start=2026-11-09 --var trend_start=2026-08-17
 
 # Thursday → Thursday weeks (e.g. for a Thursday afternoon review meeting):
-dci-report-gen examples/partner-snapshot.yaml -o snapshot.md --var team=SamsungRAN \
+dci-report-gen examples/partner-snapshot.yaml -o snapshot.md --var team=demo-team \
   --var anchor=thursday --var week_offset=0d
 ```
 
@@ -399,6 +399,21 @@ dci-report-gen examples/closed-tickets-in-dci.yaml -o closed-tickets.md
 dci-report-gen examples/closed-tickets-in-dci.yaml -o closed-tickets.md \
   --var date_start=2026-10-01 --var date_end=2026-10-31
 ```
+
+### Failed testcase ticket coverage
+
+Measures how many failed testcase runs are "under control", i.e. carry a `ticket` testcase property added to the JUnit results by the CI pipeline's post-processing step, and lists the most frequent failures without one as candidates for new rules. Everything is computed with nested ElasticSearch aggregations over all failure/error jobs of a team in the window: ratios A/B/C, a weekly trend of the headline ratio, the ticketed failures grouped by ticket, and the top unticketed testcases. Defaults to the last 30 days:
+
+```bash
+dci-report-gen examples/testcase-ticket-coverage.yaml -o ticket-coverage.md \
+  --var 'team=<DCI team name>'
+
+# Last seven days, with lab prefixes stripped from site names:
+dci-report-gen examples/testcase-ticket-coverage.yaml -o ticket-coverage.md \
+  --var 'team=<DCI team name>' --var lookback_days=7 --var site_prefix=lab-
+```
+
+`team` has no default and must be provided. Only jobs with status `failure`/`error` are counted: failed testcases inside `success` jobs are non-blocking and excluded. The report is only meaningful for teams whose JUnit files go through a step that sets the `ticket` property. By default it only looks at jobs tagged `daily`; override with `--var "tags_filter= and (tags in ['nightly'])"` or disable the tag filter with `--var tags_filter=`. Testcase names link to the DCI analytics job-stats view for that exact test, team and window.
 
 ### Using a predefined template
 
@@ -419,7 +434,6 @@ dci-report-gen examples/use-template.yaml -o report.md
 | Name                    | Description                                      |
 |-------------------------|--------------------------------------------------|
 | `daily-status`          | Daily CI job status report                       |
-| `weekly-testing-summary`| Weekly testing summary for SLCM/RAN CI testing  |
 
 List available templates:
 
@@ -505,9 +519,7 @@ src/dci_report_gen/
 └── templates/
     ├── registry.py               # Template discovery and expansion
     ├── daily-status.yaml
-    ├── daily-status.md.j2
-    ├── weekly-testing-summary.yaml
-    └── weekly-testing-summary.md.j2
+    └── daily-status.md.j2
 
 examples/
 ├── weekly-report.yaml            # OCP daily jobs example
@@ -520,6 +532,8 @@ examples/
 ├── ticket-priority.md.j2
 ├── partner-snapshot.yaml         # One-page weekly snapshot of a partner team
 ├── partner-snapshot.md.j2
+├── testcase-ticket-coverage.yaml # Failed testcase ticket coverage
+├── testcase-ticket-coverage.md.j2
 └── use-template.yaml             # Predefined template usage
 ```
 

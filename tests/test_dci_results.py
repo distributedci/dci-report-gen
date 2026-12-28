@@ -96,7 +96,7 @@ def test_include_results_preserves_nested_objects(mock_ctx, mock_dci_job):
     mock_ctx.return_value = MagicMock()
 
     components = [{"type": "ocp", "version": "4.20.16"}, {"type": "rpm", "version": "1.0"}]
-    remoteci = {"name": "telco-solutions-ericsson", "id": "abc"}
+    remoteci = {"name": "partner-remoteci", "id": "abc"}
 
     jobs = [
         {
@@ -151,7 +151,7 @@ def test_include_files_downloads_content(mock_ctx, mock_dci_job, mock_dci_file):
 
     source = SourceConfig(
         type="dci",
-        query="(name='op-deploy-cloudran-site-ibi')",
+        query="(name='op-deploy-site-ibi')",
         fields=["id", "name", "status", "files.id", "files.name"],
         include_files=True,
         file_patterns=["ibi_cluster_timing"],

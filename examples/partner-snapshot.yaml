@@ -2,7 +2,7 @@ description: "DCI Partner Snapshot — one-page weekly activity summary for a pa
 
 # Usage:
 #   dci-report-gen examples/partner-snapshot.yaml -o snapshot.pdf \
-#     --var team=SamsungRAN --var "partner=Samsung RAN" \
+#     --var team=demo-team --var "partner=Demo Team" \
 #     --var journal_url=https://docs.google.com/document/d/...
 #
 # Variables:
