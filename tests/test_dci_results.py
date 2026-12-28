@@ -1,3 +1,5 @@
+import pytest
+
 from unittest.mock import MagicMock, patch
 
 from dci_report_gen.config import SourceConfig
@@ -258,3 +260,59 @@ def test_search_with_aggs_is_single_call(mock_ctx, mock_dci_job):
     assert rows == [{"x": {"buckets": []}}]
     assert mock_dci_job.search.call_count == 1
     assert "json-aggs" in mock_dci_job.search.call_args.kwargs
+
+
+def _mock_error_response(status, text):
+    resp = MagicMock()
+    resp.status_code = status
+    resp.text = text
+    return resp
+
+
+@patch("dci_report_gen.fetchers.dci.time.sleep")
+@patch("dci_report_gen.fetchers.dci.dci_job")
+@patch("dci_report_gen.fetchers.dci._get_context")
+def test_transient_server_errors_are_retried(mock_ctx, mock_dci_job, mock_sleep):
+    mock_ctx.return_value = MagicMock()
+    mock_dci_job.search.side_effect = [
+        _mock_error_response(502, "<html>502 Bad Gateway</html>"),
+        _mock_error_response(503, "connection error with backend service"),
+        _mock_search_response([]),
+    ]
+    source = SourceConfig(type="dci", query="q", fields=["id"], limit=5)
+
+    rows = DCIFetcher().fetch(source)
+
+    assert rows == []
+    assert mock_dci_job.search.call_count == 3
+    mock_sleep.assert_any_call(5)
+    mock_sleep.assert_any_call(15)
+
+
+@patch("dci_report_gen.fetchers.dci.time.sleep")
+@patch("dci_report_gen.fetchers.dci.dci_job")
+@patch("dci_report_gen.fetchers.dci._get_context")
+def test_persistent_server_errors_fail_after_retries(mock_ctx, mock_dci_job, mock_sleep):
+    mock_ctx.return_value = MagicMock()
+    mock_dci_job.search.return_value = _mock_error_response(502, "<html>502 Bad Gateway</html>")
+    source = SourceConfig(type="dci", query="q", fields=["id"], limit=5)
+
+    with pytest.raises(RuntimeError, match=r"DCI search failed \(502\)"):
+        DCIFetcher().fetch(source)
+
+    assert mock_dci_job.search.call_count == 3
+
+
+@patch("dci_report_gen.fetchers.dci.time.sleep")
+@patch("dci_report_gen.fetchers.dci.dci_job")
+@patch("dci_report_gen.fetchers.dci._get_context")
+def test_client_errors_are_not_retried(mock_ctx, mock_dci_job, mock_sleep):
+    mock_ctx.return_value = MagicMock()
+    mock_dci_job.search.return_value = _mock_error_response(400, "invalid query")
+    source = SourceConfig(type="dci", query="q", fields=["id"], limit=5)
+
+    with pytest.raises(RuntimeError, match=r"DCI search failed \(400\)"):
+        DCIFetcher().fetch(source)
+
+    assert mock_dci_job.search.call_count == 1
+    mock_sleep.assert_not_called()

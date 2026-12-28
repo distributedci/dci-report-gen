@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -56,6 +57,33 @@ def _projection_params(fields: list[str]) -> dict:
 # DCI server caps a single search page at 200 results.
 DCI_MAX_PAGE_SIZE = 200
 
+# Transient server errors observed on the analytics API: 502 from the front
+# end (HTML error page) and 503 when the backend connection drops mid-request.
+RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
+RETRY_DELAYS = (5, 15)  # seconds between attempts; one more attempt than delays
+
+
+def _search_with_retry(ctx, params: dict):
+    """Run a job search, retrying transient DCI server errors.
+
+    Client errors (4xx) and non-gateway server errors are returned as-is so
+    the caller reports them unchanged; only retryable statuses are retried
+    with a backoff. Returns the last response when all attempts fail.
+    """
+    for attempt in range(1 + len(RETRY_DELAYS)):
+        if attempt:
+            delay = RETRY_DELAYS[attempt - 1]
+            print(
+                f"    … DCI search failed; retrying in {delay}s "
+                f"(attempt {attempt + 1}/{1 + len(RETRY_DELAYS)})",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+        resp = dci_job.search(ctx, **params)
+        if resp.status_code not in RETRYABLE_STATUSES:
+            return resp
+    return resp
+
 
 def _hits_and_total(data: dict) -> tuple[list[dict], int | None]:
     hits_obj = data.get("hits", {})
@@ -76,7 +104,7 @@ def _paginated_search(ctx, params: dict, max_results: int) -> list[dict]:
     results: list[dict] = []
     while len(results) < max_results:
         limit = min(page_size, max_results - len(results))
-        resp = dci_job.search(ctx, **params, limit=limit, offset=offset)
+        resp = _search_with_retry(ctx, {**params, "limit": limit, "offset": offset})
         if resp.status_code != 200:
             raise RuntimeError(f"DCI search failed ({resp.status_code}): {resp.text}")
         page, total = _hits_and_total(resp.json())
@@ -127,7 +155,7 @@ class DCIFetcher:
             # DCI server requires the aggregation wrapped under {"aggs": ...}
             # and sent as the "json-aggs" parameter (not "aggs").
             params["json-aggs"] = _json.dumps({"aggs": source.aggs})
-            resp = dci_job.search(ctx, **params, limit=source.limit)
+            resp = _search_with_retry(ctx, {**params, "limit": source.limit})
             if resp.status_code != 200:
                 raise RuntimeError(f"DCI search failed ({resp.status_code}): {resp.text}")
             data = resp.json()
