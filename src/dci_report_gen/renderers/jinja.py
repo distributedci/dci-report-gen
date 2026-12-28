@@ -185,7 +185,11 @@ def _filter_dci_job_stats_link(
 def _filter_dci_testcase_link(
     name, team, after, before, base_url="https://www.distributed-ci.io"
 ):
-    """Build a DCI analytics job_stats URL for one exact testcase of a team."""
+    """Build a DCI analytics job_stats URL for one exact testcase of a team.
+
+    The query already pins the testcase name, so the view groups bars by job
+    name (groupByKey=name) and slices them by topic (sliceByKey=topic).
+    """
     if not name:
         return ""
 

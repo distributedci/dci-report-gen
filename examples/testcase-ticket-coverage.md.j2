@@ -1,7 +1,7 @@
 {%- macro pct(n, d) -%}{% if d %}{{ "%.1f%%" | format(100.0 * n / d) }}{% else %}—{% endif %}{%- endmacro -%}
 {%- macro site(s) -%}{{ s | replace(site_prefix, "") }}{%- endmacro -%}
 {%- macro bucket_list(buckets) -%}{% for b in buckets %}{{ site(b.key) }}{% if b.doc_count > 1 %} ×{{ b.doc_count }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{%- endmacro -%}
-{%- macro test_link(name, width=70) -%}[{{ name | md_cell | truncate(width) }}]({{ name | dci_testcase_link(team, start_date, date) }}){%- endmacro -%}
+{%- macro test_link(name, width=70) -%}[{{ name | truncate(width) | md_cell }}]({{ name | dci_testcase_link(team, start_date, date) }}){%- endmacro -%}
 
 {%- set s = summary[0] -%}
 {%- set tc = s.t.ts.tc -%}
@@ -72,8 +72,8 @@ No failed testcase carries a ticket in the window.
 {% set nt = no_ticket[0].t.ts.tc.no_ticket %}
 **{{ nt.doc_count }}** failed testcase runs have no ticket. Top {{ nt.top_tc.buckets | length }} testcases below ({{ nt.top_tc.sum_other_doc_count }} runs in other testcases).
 
-| # | Testcase | Failed runs | Jobs | Job names | Sites | Job status |
-| - | -------- | ----------- | ---- | --------- | ----- | ---------- |
+| # | Testcase | Failed runs | Jobs | Job names | Sites |
+| - | -------- | ----------- | ---- | --------- | ----- |
 {% for b in nt.top_tc.buckets %}
-| {{ loop.index }} | {{ test_link(b.key) }} | {{ b.doc_count }} | {{ b.job.jobs.value }} | {{ bucket_list(b.job.job_names.buckets) }} | {{ bucket_list(b.job.sites.buckets) }} | {{ bucket_list(b.job.status.buckets) }} |
+| {{ loop.index }} | {{ test_link(b.key) }} | {{ b.doc_count }} | {{ b.job.jobs.value }} | {{ bucket_list(b.job.job_names.buckets) }} | {{ bucket_list(b.job.sites.buckets) }} |
 {% endfor %}

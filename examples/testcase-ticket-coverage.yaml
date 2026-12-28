@@ -174,8 +174,6 @@ data:
                                 terms: {field: name, size: 4}
                               sites:
                                 terms: {field: configuration, size: 5}
-                              status:
-                                terms: {field: status, size: 5}
 
   # Weekly trend of ratio B (failed with ticket / failed).
   weekly:
