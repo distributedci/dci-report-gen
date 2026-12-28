@@ -31,8 +31,8 @@ description: "Failed testcase ticket coverage ('tests under control') for a DCI 
 #                  --var tags_filter=" and (tags in ['nightly'])"
 #                  --var tags_filter=""   (no tag filter)
 #
-# Note: `aggs` blocks are not variable-substituted; scoping (team, window) is
-# done in each `query`.
+# Note: `{{var}}` substitution applies to `aggs` blocks too; here, scoping
+# (team, window) is done in each `query`.
 
 vars:
   # DCI team whose jobs are inspected.

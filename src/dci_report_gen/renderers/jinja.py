@@ -188,10 +188,13 @@ def _filter_dci_testcase_link(
     """Build a DCI analytics job_stats URL for one exact testcase of a team."""
     if not name:
         return ""
-    escaped = str(name).replace("\\", "\\\\").replace("'", "\\'")
+
+    def _esc(value):
+        return str(value).replace("\\", "\\\\").replace("'", "\\'")
+
     query = (
-        f"(tests.testsuites.testcases.name = '{escaped}')"
-        f" and (team.name = '{team}')"
+        f"(tests.testsuites.testcases.name = '{_esc(name)}')"
+        f" and (team.name = '{_esc(team)}')"
     )
     return (
         f"{base_url}/analytics/job_stats?query={quote_plus(query)}"

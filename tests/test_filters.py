@@ -50,6 +50,15 @@ def test_dci_testcase_link_empty():
     assert _filter_dci_testcase_link(None, "team", "2026-12-01", "2026-12-08") == ""
 
 
+def test_dci_testcase_link_escapes_quotes():
+    url = _filter_dci_testcase_link(
+        "it's a \\test", "Team's \"Lab\"", "2026-12-01", "2026-12-08"
+    )
+    query = unquote_plus(url.split("query=")[1].split("&")[0])
+    assert "tests.testsuites.testcases.name = 'it\\'s a \\\\test'" in query
+    assert "team.name = 'Team\\'s \"Lab\"'" in query
+
+
 def test_dci_link():
     job_id = "255fb46f-ae28-419a-a3ae-7cefbd505087"
     result = _filter_dci_link(job_id)
